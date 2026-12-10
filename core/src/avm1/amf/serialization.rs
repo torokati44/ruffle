@@ -44,7 +44,8 @@ fn object_class_name<'gc>(
 /// The AMF0 representation of an AVM1 object before backend-specific writing.
 enum Amf0ObjectSerializationKind {
     DisplayObject,
-    XmlNode,
+    XmlNodeAsUndefined,
+    XmlNodeAsUnsupported,
     Array,
     Xml(String),
     Date(f64),
@@ -68,7 +69,12 @@ fn classify_amf0_object<'gc>(
             SerializationContext::LocalConnection | SerializationContext::NetConnection
         )
     {
-        Amf0ObjectSerializationKind::XmlNode
+        if matches!(serialization_context, SerializationContext::LocalConnection) {
+            Amf0ObjectSerializationKind::XmlNodeAsUndefined
+        } else {
+            // The guard above excludes SharedObject, so this is NetConnection.
+            Amf0ObjectSerializationKind::XmlNodeAsUnsupported
+        }
     } else if let NativeObject::Xml(xml) = object.native() {
         // Only XML documents use the AMF0 XML type. XMLNode instances have
         // transport-specific AMF0 representations.
@@ -471,15 +477,10 @@ fn serialize_classified_value_to_writer<'gc>(
         Amf0ValueSerializationKind::Primitive(value) => writer.add_element(name, value),
         Amf0ValueSerializationKind::Object { object, kind } => match kind {
             Amf0ObjectSerializationKind::DisplayObject => writer.undefined(name),
-            Amf0ObjectSerializationKind::XmlNode => match serialization_context {
-                SerializationContext::LocalConnection => writer.undefined(name),
-                SerializationContext::NetConnection => {
-                    writer.add_element(name, AmfValue::Unsupported)
-                }
-                SerializationContext::SharedObject => {
-                    unreachable!("XMLNode is classified only for LocalConnection and NetConnection")
-                }
-            },
+            Amf0ObjectSerializationKind::XmlNodeAsUndefined => writer.undefined(name),
+            Amf0ObjectSerializationKind::XmlNodeAsUnsupported => {
+                writer.add_element(name, AmfValue::Unsupported)
+            }
             Amf0ObjectSerializationKind::Array => {
                 serialize_array_to_writer(
                     activation,
@@ -547,25 +548,21 @@ fn serialize_classified_value_to_writer<'gc>(
     Ok(())
 }
 
-/// Serialize the enumerable properties of an object using the given AMF0 context.
-pub(crate) fn recursive_serialize<'gc>(
+/// Serialize the enumerable properties of a SharedObject.data object.
+pub(crate) fn serialize_shared_object_properties<'gc>(
     activation: &mut Activation<'_, 'gc>,
     obj: Object<'gc>,
     writer: &mut dyn ObjWriter<'_>,
-    serialization_context: SerializationContext,
 ) -> Result<(), Error<'gc>> {
-    let mut deferred_error = None;
+    // SharedObject XML stringification errors propagate immediately. Deferred
+    // attribute errors are only used by LocalConnection and NetConnection.
     recursive_serialize_with_deferred_errors(
         activation,
         obj,
         writer,
-        serialization_context,
-        &mut deferred_error,
-    )?;
-    if let Some(error) = deferred_error {
-        return Err(error);
-    }
-    Ok(())
+        SerializationContext::SharedObject,
+        &mut None,
+    )
 }
 
 fn recursive_serialize_with_deferred_errors<'gc>(
