@@ -64,7 +64,6 @@ impl<'gc> Amf0ReferenceCache<'gc> {
 
         collect_amf0_references(
             value,
-            true,
             &mut next_index,
             &mut xml_indices,
             &mut referenced_indices,
@@ -103,11 +102,10 @@ fn register_amf0_referenceable_value(
 }
 
 /// Scan an AMF0 argument in reference-table order, identifying XML slots that
-/// are subsequently referenced. The top-level LocalConnection ECMAArray has a
-/// separate dense-entry path; nested ECMAArrays use only their named elements.
+/// are subsequently referenced. ECMAArray values are visited through their
+/// named elements, matching the LocalConnection decoder's representation.
 fn collect_amf0_references(
     value: &AmfValue,
-    is_top_level: bool,
     next_index: &mut usize,
     xml_indices: &mut HashSet<u16>,
     referenced_indices: &mut HashSet<u16>,
@@ -116,44 +114,20 @@ fn collect_amf0_references(
         AmfValue::ECMAArray { data, .. } => {
             register_amf0_referenceable_value(next_index, false, xml_indices);
 
-            if is_top_level {
-                for value in &data.dense {
-                    collect_amf0_references(
-                        value,
-                        false,
-                        next_index,
-                        xml_indices,
-                        referenced_indices,
-                    );
-                }
-            }
-
             for entry in &data.elements {
-                collect_amf0_references(
-                    entry.value(),
-                    false,
-                    next_index,
-                    xml_indices,
-                    referenced_indices,
-                );
+                collect_amf0_references(entry.value(), next_index, xml_indices, referenced_indices);
             }
         }
         AmfValue::StrictArray { values, .. } => {
             register_amf0_referenceable_value(next_index, false, xml_indices);
             for value in values {
-                collect_amf0_references(value, false, next_index, xml_indices, referenced_indices);
+                collect_amf0_references(value, next_index, xml_indices, referenced_indices);
             }
         }
         AmfValue::Object { data, .. } => {
             register_amf0_referenceable_value(next_index, false, xml_indices);
             for entry in &data.elements {
-                collect_amf0_references(
-                    entry.value(),
-                    false,
-                    next_index,
-                    xml_indices,
-                    referenced_indices,
-                );
+                collect_amf0_references(entry.value(), next_index, xml_indices, referenced_indices);
             }
         }
         AmfValue::Date { .. } => register_amf0_referenceable_value(next_index, false, xml_indices),
