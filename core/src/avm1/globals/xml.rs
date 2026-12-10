@@ -321,25 +321,18 @@ pub fn create_class<'gc>(
     class
 }
 
-/// Instantiate an AMF0 XML value and report whether its prototype was available.
-pub(crate) fn from_amf0_with_prototype<'gc>(
-    activation: &mut Activation<'_, 'gc>,
-    content: &str,
-) -> (Value<'gc>, bool) {
+/// Instantiate an AMF0 XML value without invoking the script-visible constructor.
+pub(crate) fn from_amf0<'gc>(activation: &mut Activation<'_, 'gc>, content: &str) -> Value<'gc> {
     // Flash uses the current XML prototype, but bypasses a monkey-patched
     // constructor (and any accessor installed on the constructor's prototype).
     let resolved_prototype = activation.resolve_prototype([istr!("XML")]);
-    let has_prototype = resolved_prototype.is_some();
     let object = Object::new(activation.strings(), resolved_prototype);
     let content = Value::String(AvmString::new_utf8(activation.gc(), content));
 
     // The constructor reads ignoreWhite from stored properties, so it does
     // not invoke virtual accessors installed on XML.prototype. AMF0 treats
     // constructor errors as an undefined value.
-    (
-        self::constructor(activation, object, &[content]).unwrap_or(Value::Undefined),
-        has_prototype,
-    )
+    self::constructor(activation, object, &[content]).unwrap_or(Value::Undefined)
 }
 
 /// XML (document) constructor

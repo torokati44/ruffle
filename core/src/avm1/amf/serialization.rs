@@ -160,6 +160,36 @@ pub(crate) fn serialize_with_context_and_deferred_errors<'gc>(
     Ok(value)
 }
 
+/// Serialize all LocalConnection arguments with one AMF0 reference table.
+/// Flash writes the arguments last-to-first and shares references between them.
+pub(crate) fn serialize_arguments_with_shared_references<'gc>(
+    activation: &mut Activation<'_, 'gc>,
+    values: &[Value<'gc>],
+    serialization_context: SerializationContext,
+    deferred_error: &mut Option<Error<'gc>>,
+) -> Result<Vec<AmfValue>, Error<'gc>> {
+    let mut writer = Amf0Writer::default();
+    for (index, value) in values.iter().enumerate().rev() {
+        let classification =
+            classify_amf0_value(activation, *value, serialization_context, deferred_error)?;
+        serialize_classified_value_to_writer(
+            activation,
+            &index.to_string(),
+            classification,
+            &mut writer,
+            serialization_context,
+            deferred_error,
+        )?;
+    }
+    let mut values: Vec<AmfValue> = writer
+        .commit_lso("root")
+        .into_iter()
+        .map(|element| element.value)
+        .collect();
+    values.reverse();
+    Ok(values)
+}
+
 /// Parse a numeric array key the way Flash's NetConnection AMF serializer does.
 /// Leading zeroes are accepted, but leading plus signs, whitespace, and negative
 /// values remain associative property names.

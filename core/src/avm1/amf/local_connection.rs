@@ -2,8 +2,8 @@
 
 use super::amf0_array_length;
 use super::deserialization::{
-    Amf0ArrayEntry, Amf0ReferenceCache, DeserializationContext, DeserializationLocation,
-    deserialize_array_entries, deserialize_value, deserialize_value_inner,
+    Amf0ArrayEntry, Amf0ReferenceCache, DeserializationContext, deserialize_array_entries,
+    deserialize_value,
 };
 use crate::avm1::globals::date::DeferredDateConstruction;
 use crate::avm1::{Activation, ArrayBuilder, Value};
@@ -16,10 +16,8 @@ pub(crate) fn deserialize_local_connection_value<'gc>(
     val: &AmfValue,
     deserialization_context: DeserializationContext,
     deferred_dates: &mut Vec<DeferredDateConstruction<'gc>>,
+    reference_cache: &mut Amf0ReferenceCache<'gc>,
 ) -> Value<'gc> {
-    let mut reference_cache = Amf0ReferenceCache::default();
-    reference_cache.set_referenced_xml_indices(val);
-
     match val {
         AmfValue::ECMAArray { data, .. } => {
             let array = ArrayBuilder::empty_with_len(activation, amf0_array_length(data.length));
@@ -29,21 +27,20 @@ pub(crate) fn deserialize_local_connection_value<'gc>(
             let entries = data.elements.iter().map(Amf0ArrayEntry::Property);
 
             deserialize_array_entries(activation, array, entries, |activation, value| {
-                deserialize_value_inner(
+                deserialize_value(
                     activation,
                     value,
-                    &mut reference_cache,
+                    reference_cache,
                     deserialization_context,
                     deferred_dates,
                     None,
-                    DeserializationLocation::ObjectProperty,
                 )
             })
         }
         _ => deserialize_value(
             activation,
             val,
-            &mut reference_cache,
+            reference_cache,
             deserialization_context,
             deferred_dates,
             None,
