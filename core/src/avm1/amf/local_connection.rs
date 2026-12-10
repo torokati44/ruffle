@@ -2,16 +2,15 @@
 
 use super::amf0_array_length;
 use super::deserialization::{
-    Amf0ArrayEntry, Amf0ReferenceCache, DeserializationContext, deserialize_array_entries,
-    deserialize_value,
+    Amf0ArrayEntry, Amf0ReferenceCache, DeserializationContext, DeserializationLocation,
+    deserialize_array_entries, deserialize_value, deserialize_value_inner,
 };
 use crate::avm1::globals::date::DeferredDateConstruction;
 use crate::avm1::{Activation, ArrayBuilder, Value};
 use flash_lso::types::Value as AmfValue;
 
-/// Deserialize one top-level LocalConnection argument using a single AMF0
-/// reference cache. References from later sibling properties must resolve to
-/// the same objects created while decoding earlier siblings.
+/// Deserialize one top-level LocalConnection argument using AMF0 references.
+/// XML object properties become plain objects when they are later referenced.
 pub(crate) fn deserialize_local_connection_value<'gc>(
     activation: &mut Activation<'_, 'gc>,
     val: &AmfValue,
@@ -19,6 +18,7 @@ pub(crate) fn deserialize_local_connection_value<'gc>(
     deferred_dates: &mut Vec<DeferredDateConstruction<'gc>>,
 ) -> Value<'gc> {
     let mut reference_cache = Amf0ReferenceCache::default();
+    reference_cache.set_referenced_xml_indices(val);
 
     match val {
         AmfValue::ECMAArray { data, .. } => {
@@ -41,13 +41,14 @@ pub(crate) fn deserialize_local_connection_value<'gc>(
                 array,
                 dense_entries.chain(property_entries),
                 |activation, value| {
-                    deserialize_value(
+                    deserialize_value_inner(
                         activation,
                         value,
                         &mut reference_cache,
                         deserialization_context,
                         deferred_dates,
                         None,
+                        DeserializationLocation::ObjectProperty,
                     )
                 },
             )
