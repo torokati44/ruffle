@@ -3,7 +3,7 @@
 use crate::avm1::activation::Activation;
 use crate::avm1::amf::{
     DeserializationContext, SerializationContext, deserialize_local_connection_value,
-    serialize_with_context,
+    serialize_with_context_and_deferred_errors,
 };
 use crate::avm1::error::Error;
 use crate::avm1::property_decl::{DeclContext, PropertyOrder, StaticDeclarations, SystemClass};
@@ -246,13 +246,16 @@ pub fn send<'gc>(
     }
 
     let mut amf_arguments = Vec::with_capacity(args.len() - 2);
-    for arg in &args[2..] {
-        amf_arguments.push(serialize_with_context(
+    let mut serialization_error = None;
+    for arg in args[2..].iter().rev() {
+        amf_arguments.push(serialize_with_context_and_deferred_errors(
             activation,
             *arg,
             SerializationContext::LocalConnection,
-        ));
+            &mut serialization_error,
+        )?);
     }
+    amf_arguments.reverse();
 
     activation.context.local_connections.send(
         &LocalConnections::get_domain(activation.context.root_swf.url()),
@@ -261,6 +264,10 @@ pub fn send<'gc>(
         *method_name,
         amf_arguments,
     );
+
+    if let Some(error) = serialization_error {
+        return Err(error);
+    }
     Ok(true.into())
 }
 
