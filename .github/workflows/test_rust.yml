@@ -151,6 +151,7 @@ jobs:
         with:
           toolchain: ${{ matrix.rust_version }}
           components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
 
       - name: Install Linux dependencies
         run: |
@@ -165,6 +166,11 @@ jobs:
 
       - name: Check clippy (without tests)
         run: cargo clippy --all --all-features -- -D warnings
+
+      # The checks above only build for the host target, where all of the
+      # wasm-only code in `web` is cfg'd out, and thus never seen by clippy.
+      - name: Check clippy (web, for wasm)
+        run: cargo clippy -p ruffle_web --all-features --target wasm32-unknown-unknown -- -D warnings
 
       - name: Check documentation
         run: cargo doc --no-deps --all-features
